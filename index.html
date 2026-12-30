@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Калькулятор скидок</title>
+  <style>
+    * { box-sizing: border-box }
+    body {
+      margin: 0; min-height: 100vh; min-height: 100svh; padding: 26px 14px;
+      display: grid; place-items: center; background: #e7e5dc;
+      color: #20231c; font: 16px Arial, sans-serif;
+    }
+    main {
+      width: min(100%, 410px); min-width: 0; padding: clamp(20px, 6vw, 36px);
+      background: #fffef7; box-shadow: 0 10px 24px #48380a12;
+      border-top: 6px solid #fe582b; position: relative;
+    }
+    main::after {
+      content: ""; position: absolute; top: 100%; left: 0; width: 100%; height: 8px;
+      background: linear-gradient(135deg,#fffef7 50%,transparent 51%) 0 0/16px 16px,
+                  linear-gradient(225deg,#fffef7 50%,transparent 51%) 0 0/16px 16px;
+    }
+    header, .row, label, .presets, .modes { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+    h1 { margin: 0; font-size: clamp(26px, 7vw, 34px); line-height: .98; letter-spacing: -.05em }
+    .stamp {
+      display: grid; place-items: center; width: 56px; height: 56px; flex: none;
+      border-radius: 50%; transform: rotate(12deg); color: #1c1c18;
+      background: #fe582b; font-size: 34px; font-weight: bold;
+    }
+    label { margin: 24px 0 8px; font-weight: bold; font-size: 15px }
+    input, button { font: inherit; color: inherit; border: 1px solid #babdb0; background: transparent; border-radius: 7px }
+    input { width: 100%; padding: 10px 12px; font-size: 23px; font-variant-numeric: tabular-nums }
+    button { cursor: pointer; min-height: 42px; padding: 0 8px }
+    button:hover { border-color: #20231c }
+    :focus-visible { outline: 3px solid #2260c9; outline-offset: 2px }
+    .modes { margin: 24px 0 8px }
+    .modes button { flex: 1; font-weight: bold; font-size: 14px }
+    .presets[hidden] { display: none }
+    .presets { margin: 10px 0 24px }
+    .presets button { flex: 1; font-weight: bold; font-size: 14px }
+    [aria-pressed=true] { background: #20231c; color: #fffef7; border-color: #20231c }
+    section { border-top: 2px dashed #c9cabc; padding-top: 20px }
+    strong, output { font-variant-numeric: tabular-nums }
+    output { display: block; font-size: clamp(23px,6.8vw,36px); letter-spacing: -.045em; font-weight: bold; margin-top: 4px; overflow-wrap: anywhere }
+    .total { margin: 20px 0 0 }
+    .price-mode section { margin-top: 12px }
+    .reset { border: 0; padding: 0; text-decoration: underline; text-underline-offset: 3px; font-size: 14px }
+    footer { display: flex; align-items: center; justify-content: space-between; margin-top: 14px }
+    footer::before { content: ""; width: 92px; height: 24px; background: repeating-linear-gradient(90deg,#20231c 0 2px,transparent 2px 4px,#20231c 4px 5px,transparent 5px 8px,#20231c 8px 12px,transparent 12px 14px) }
+    #error { color: #b0290b; font-size: 14px; line-height: 1.4; margin: 0 0 12px }
+    #error:empty { display: none }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Калькулятор<br>скидок</h1>
+      <span class="stamp" aria-hidden="true">%</span>
+    </header>
+    <div class="modes" role="group" aria-label="Режим расчёта">
+      <button type="button" data-mode="percent" aria-pressed="true">По проценту</button>
+      <button type="button" data-mode="price" aria-pressed="false">По цене</button>
+    </div>
+    <label for="price">Цена до скидки, ₽</label>
+    <input id="price" inputmode="decimal" value="2490" aria-describedby="error">
+    <label id="secondLabel" for="second">Скидка, %</label>
+    <input id="second" inputmode="decimal" value="20" aria-describedby="error">
+    <div class="presets" id="presets">
+      <button>10%</button><button>15%</button><button>20%</button><button>30%</button><button>50%</button>
+    </div>
+    <section aria-live="polite">
+      <p id="error"></p>
+      <div class="row">Экономия <strong id="saved"></strong></div>
+      <p class="total" id="totalLabel">К оплате</p>
+      <output id="total" for="price second"></output>
+    </section>
+    <footer><button class="reset">Сбросить</button></footer>
+  </main>
+  <script>
+    function parseDecimal(s, max) {
+      s = String(s).trim();
+      const m = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(s);
+      if (!m) return null;
+      const intPart = m[1].replace(/^0+(?=\d)/, '');
+      const frac = (m[2] || '').padEnd(2, '0');
+      if (intPart.length > 9) return null;
+      const cents = Number(intPart) * 100 + Number(frac);
+      if (cents > max) return null;
+      return cents;
+    }
+
+    function discount(price, percent) {
+      const priceCents = parseDecimal(price, 99999999999);
+      const basisPoints = parseDecimal(percent, 10000);
+      if (priceCents === null || basisPoints === null) return null;
+      const saved = Math.floor((priceCents * basisPoints + 5000) / 10000);
+      return { saved, total: priceCents - saved };
+    }
+
+    function reverseDiscount(original, finalPrice) {
+      const priceCents = parseDecimal(original, 99999999999);
+      const finalCents = parseDecimal(finalPrice, 99999999999);
+      if (priceCents === null || finalCents === null) return null;
+      if (finalCents < 0 || finalCents > priceCents) return null;
+      if (priceCents === 0) {
+        if (finalCents === 0) return { saved: 0, total: 0, percent: 0, basisPoints: 0 };
+        return null;
+      }
+      const saved = priceCents - finalCents;
+      const basisPoints = Math.floor((saved * 10000 + priceCents / 2) / priceCents);
+      return { saved, total: finalCents, percent: basisPoints / 100, basisPoints };
+    }
+
+    let mode = 'percent';
+
+    const price = typeof document !== 'undefined' ? document.querySelector('#price') : null;
+    const second = typeof document !== 'undefined' ? document.querySelector('#second') : null;
+    const presets = typeof document !== 'undefined' ? document.querySelectorAll('#presets button') : [];
+    const modeButtons = typeof document !== 'undefined' ? document.querySelectorAll('.modes button') : [];
+    const rubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB' });
+    const percentFmt = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    function render() {
+      if (!price || !second) return;
+      const errorEl = document.getElementById('error');
+      const totalLabel = document.getElementById('totalLabel');
+      const secondLabel = document.getElementById('secondLabel');
+      const mainEl = document.querySelector('main');
+      const savedEl = document.getElementById('saved');
+      const totalEl = document.getElementById('total');
+      const presetsBox = document.getElementById('presets');
+      let result = null;
+      let error = '';
+      if (mode === 'percent') {
+        result = discount(price.value, second.value);
+        const points = parseDecimal(second.value, 10000);
+        for (const button of presets) {
+          button.setAttribute('aria-pressed', points === parseInt(button.textContent, 10) * 100);
+        }
+        if (!result) {
+          error = points === null
+            ? 'Введите скидку от 0 до 100 с точностью до двух знаков.'
+            : 'Введите цену от 0 до 999 999 999,99 ₽ с точностью до копейки.';
+        }
+        totalLabel.textContent = 'К оплате';
+        if (secondLabel) secondLabel.textContent = 'Скидка, %';
+      } else {
+        const priceCents = parseDecimal(price.value, 99999999999);
+        const finalCents = parseDecimal(second.value, 99999999999);
+        result = reverseDiscount(price.value, second.value);
+        if (!result) {
+          if (priceCents === null) error = 'Введите цену до скидки от 0 до 999 999 999,99 ₽ с точностью до копейки.';
+          else if (finalCents === null) error = 'Введите цену со скидкой от 0 до 999 999 999,99 ₽ с точностью до копейки.';
+          else if (priceCents === 0 && finalCents !== 0) error = 'Цена до скидки должна быть больше 0.';
+          else error = 'Цена со скидкой не может быть больше цены до скидки.';
+        }
+        totalLabel.textContent = 'Скидка';
+        if (secondLabel) secondLabel.textContent = 'Цена со скидкой, ₽';
+      }
+      if (presetsBox) presetsBox.hidden = mode === 'price';
+      if (mainEl) mainEl.classList.toggle('price-mode', mode === 'price');
+      errorEl.textContent = error;
+      if (result) {
+        savedEl.textContent = rubles.format(result.saved / 100);
+        if (mode === 'percent') {
+          totalEl.textContent = rubles.format(result.total / 100);
+        } else {
+          totalEl.textContent = percentFmt.format(result.percent) + ' %';
+        }
+      } else {
+        savedEl.textContent = '—';
+        totalEl.textContent = '—';
+      }
+    }
+
+    for (const input of [price, second]) {
+      if (input) input.addEventListener('input', render);
+    }
+    for (const button of presets) {
+      button.addEventListener('click', () => {
+        if (mode !== 'percent' || !second) return;
+        second.value = parseInt(button.textContent, 10);
+        render();
+      });
+    }
+    for (const button of modeButtons) {
+      button.addEventListener('click', () => {
+        if (button.dataset.mode === mode) return;
+        const nextMode = button.dataset.mode;
+        if (nextMode === 'price') {
+          const r = discount(price.value, second.value);
+          if (r) second.value = (r.total / 100).toFixed(2);
+        } else {
+          const r = reverseDiscount(price.value, second.value);
+          if (r) second.value = r.percent.toFixed(2);
+        }
+        mode = nextMode;
+        for (const b of modeButtons) b.setAttribute('aria-pressed', b === button);
+        const presetsBox = document.getElementById('presets');
+        if (presetsBox) presetsBox.hidden = mode === 'price';
+        render();
+      });
+    }
+    const resetButton = typeof document !== 'undefined' ? document.querySelector('.reset') : null;
+    if (resetButton) {
+      resetButton.addEventListener('click', () => {
+        mode = 'percent';
+        for (const b of modeButtons) b.setAttribute('aria-pressed', b.dataset.mode === 'percent');
+        price.value = '2490';
+        second.value = '20';
+        const presetsBox = document.getElementById('presets');
+        if (presetsBox) presetsBox.hidden = false;
+        render();
+        price.focus();
+      });
+    }
+    render();
+  </script>
+</body>
+</html>
